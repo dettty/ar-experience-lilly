@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>AR Test</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: -apple-system, system-ui, sans-serif; }
+  #container { position: fixed; inset: 0; }
+  #start {
+    position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 18px; background: #111; color: #fff; text-align: center; padding: 24px;
+  }
+  #start button {
+    font-size: 20px; padding: 16px 34px; border-radius: 999px; border: 0; background: #fff; color: #111; font-weight: 600;
+  }
+  #start p { opacity: .7; max-width: 320px; line-height: 1.4; margin: 0; }
+  #hint {
+    position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 5;
+    background: rgba(0,0,0,.55); color: #fff; padding: 10px 16px; border-radius: 999px; font-size: 15px;
+    pointer-events: none; transition: opacity .3s;
+  }
+  #mute {
+    position: fixed; right: 16px; top: 16px; z-index: 5; border: 0; border-radius: 999px;
+    background: rgba(0,0,0,.55); color: #fff; font-size: 15px; padding: 10px 14px; display: none;
+  }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+  "mindar-image-three": "https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-three.prod.js"
+} }
+</script>
+</head>
+<body>
+<div id="start">
+  <h2 style="margin:0">AR Test</h2>
+  <p>Tippe auf Start, erlaube die Kamera und richte das Handy auf das Plakat.</p>
+  <button id="go">Start</button>
+</div>
+<div id="container"></div>
+<div id="hint" style="opacity:0">Plakat suchen …</div>
+<button id="mute">🔊 Ton an</button>
+
+<script type="module">
+import * as THREE from 'three';
+import { MindARThree } from 'mindar-image-three';
+
+// Ein Eintrag pro Plakat (Reihenfolge = Reihenfolge im targets.mind).
+// Koordinaten: Plakatbreite = 1, Mitte = 0/0. Plakathöhe = 1365/2048.
+const POSTERS = [
+  {
+    video: './assets/video1.mp4',
+    videoAspect: 9 / 16,                  // Breite / Höhe des Videos
+    posterAspect: 2048 / 1365,            // Breite / Höhe des Plakats
+    heightOfPoster: 1.0,                  // Videohöhe relativ zur Plakathöhe
+    offset: [0, 0, 0.02],                 // x, y, z leicht vor dem Plakat
+  },
+];
+
+const hint = document.getElementById('hint');
+const muteBtn = document.getElementById('mute');
+const videos = [];
+
+function makeVideo(src) {
+  const v = document.createElement('video');
+  v.src = src; v.loop = true; v.playsInline = true; v.muted = true;
+  v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', '');
+  v.crossOrigin = 'anonymous'; v.preload = 'auto';
+  return v;
+}
+
+document.getElementById('go').addEventListener('click', async () => {
+  // Videos im Klick-Kontext einmal anstoßen, damit iOS sie später abspielen lässt.
+  POSTERS.forEach(p => videos.push(makeVideo(p.video)));
+  await Promise.all(videos.map(v => v.play().then(() => v.pause()).catch(() => {})));
+
+  document.getElementById('start').remove();
+  hint.style.opacity = 1;
+  muteBtn.style.display = 'block';
+
+  const mindar = new MindARThree({
+    container: document.getElementById('container'),
+    imageTargetSrc: './assets/targets.mind',
+    maxTrack: 1,
+    uiScanning: 'no', uiLoading: 'no',
+    filterMinCF: 0.0001, filterBeta: 0.001,
+  });
+  const { renderer, scene, camera } = mindar;
+
+  POSTERS.forEach((p, i) => {
+    const video = videos[i];
+    const tex = new THREE.VideoTexture(video);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const h = (1 / p.posterAspect) * p.heightOfPoster;
+    const w = h * p.videoAspect;
+    const plane = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, h),
+      new THREE.MeshBasicMaterial({ map: tex, toneMapped: false })
+    );
+    plane.position.set(...p.offset);
+    const anchor = mindar.addAnchor(i);
+    anchor.group.add(plane);
+    anchor.onTargetFound = () => { video.play(); hint.style.opacity = 0; };
+    anchor.onTargetLost  = () => { video.pause(); hint.style.opacity = 1; };
+  });
+
+  muteBtn.addEventListener('click', () => {
+    const muted = !videos[0].muted;
+    videos.forEach(v => { v.muted = muted; });
+    muteBtn.textContent = muted ? '🔊 Ton an' : '🔇 Ton aus';
+  });
+
+  await mindar.start();
+  renderer.setAnimationLoop(() => renderer.render(scene, camera));
+});
+</script>
+</body>
+</html>
