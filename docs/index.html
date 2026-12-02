@@ -56,6 +56,14 @@ const POSTERS = [
     posterAspect: 2048 / 1365,            // Breite / Höhe des Plakats
     widthOfPoster: 1.0,                   // Videobreite relativ zur Plakatbreite
     offset: [0, 0, 0.02],                 // x, y, z leicht vor dem Plakat
+    cube: {
+      size: 0.25,                         // Kantenlänge (Plakatbreite = 1)
+      height: 0.8,                        // wie weit er nach vorn springt
+      jumpTime: 1.6,                      // Sekunden pro Sprung
+      pause: 0.8,                         // Sekunden hinter dem Video
+      spin: 2.5,                          // Drehgeschwindigkeit
+      x: 0, y: 0,                         // Position auf dem Video
+    },
   },
 ];
 
@@ -101,6 +109,35 @@ document.getElementById('go').addEventListener('click', async () => {
   const { renderer, scene, camera } = mindar;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 
+  // Licht für den Würfel
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 1.6));
+  const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+  sun.position.set(0.5, 1, 2);
+  scene.add(sun);
+
+  // Würfel, der aus der Videoebene springt und zurückfällt.
+  // Startet hinter dem (undurchsichtigen) Video, ist dort also unsichtbar.
+  const cubes = [];
+  function makeCube(group, offset, c) {
+    const mats = [0xff3b30, 0xff9500, 0xffcc00, 0x34c759, 0x007aff, 0xaf52de]
+      .map(col => new THREE.MeshStandardMaterial({ color: col, roughness: 0.35, metalness: 0.1 }));
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(c.size, c.size, c.size), mats);
+    group.add(mesh);
+    return { mesh, c, base: offset };
+  }
+  function animateCubes(t) {
+    for (const { mesh, c, base } of cubes) {
+      const cycle = c.jumpTime + c.pause;
+      const k = (t % cycle) / c.jumpTime;          // 0..1 während des Sprungs, >1 = Pause
+      const hidden = base[2] - c.size;             // ganz hinter dem Video
+      let z = hidden;
+      if (k < 1) z = hidden + 4 * (c.height + c.size) * k * (1 - k);   // Wurfparabel
+      mesh.position.set(base[0] + c.x, base[1] + c.y, z);
+      mesh.rotation.x = t * c.spin;
+      mesh.rotation.y = t * c.spin * 1.3;
+    }
+  }
+
   POSTERS.forEach((p, i) => {
     const video = videos[i];
     const tex = new THREE.VideoTexture(video);
@@ -114,6 +151,7 @@ document.getElementById('go').addEventListener('click', async () => {
     plane.position.set(...p.offset);
     const anchor = mindar.addAnchor(i);
     anchor.group.add(plane);
+    if (p.cube) cubes.push(makeCube(anchor.group, p.offset, p.cube));
     anchor.onTargetFound = () => { video.play(); hint.style.opacity = 0; };
     anchor.onTargetLost  = () => { video.pause(); hint.style.opacity = 1; };
   });
@@ -125,7 +163,11 @@ document.getElementById('go').addEventListener('click', async () => {
   });
 
   await mindar.start();
-  renderer.setAnimationLoop(() => renderer.render(scene, camera));
+  const clock = new THREE.Clock();
+  renderer.setAnimationLoop(() => {
+    animateCubes(clock.getElapsedTime());
+    renderer.render(scene, camera);
+  });
 });
 </script>
 </body>
