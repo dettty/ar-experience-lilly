@@ -59,6 +59,14 @@ const POSTERS = [
   },
 ];
 
+const q = new URLSearchParams(location.search);
+const TUNE = {
+  cf: parseFloat(q.get('cf') ?? '0.001'),
+  beta: parseFloat(q.get('beta') ?? '5000'),
+  warmup: parseInt(q.get('warmup') ?? '3'),
+  miss: parseInt(q.get('miss') ?? '5'),
+};
+
 const hint = document.getElementById('hint');
 const muteBtn = document.getElementById('mute');
 const videos = [];
@@ -85,9 +93,13 @@ document.getElementById('go').addEventListener('click', async () => {
     imageTargetSrc: './assets/targets.mind',
     maxTrack: 1,
     uiScanning: 'no', uiLoading: 'no',
-    filterMinCF: 0.0001, filterBeta: 0.001,
+    // One-Euro-Filter: kleineres cf = weniger Zittern, größeres beta = weniger Verzögerung.
+    // Zum Ausprobieren per URL überschreibbar: ?cf=0.001&beta=5000
+    filterMinCF: TUNE.cf, filterBeta: TUNE.beta,
+    warmupTolerance: TUNE.warmup, missTolerance: TUNE.miss,
   });
   const { renderer, scene, camera } = mindar;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 
   POSTERS.forEach((p, i) => {
     const video = videos[i];
